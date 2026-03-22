@@ -4,156 +4,163 @@
 //  NOT compatible with Switch OLED or Switch 2
 //
 //  Print settings:
-//    Material  : PETG or PLA+ (rigidity + slight flex for clip)
+//    Material  : PETG or PLA+
 //    Layer     : 0.2 mm
-//    Infill    : 40% gyroid
-//    Wall loops: 4
-//    Orientation: print upright (clip at top, cradle at bottom)
+//    Infill    : 40% gyroid, wall loops: 4
+//    Orientation: print upright (clips at top, tray at bottom)
 //    Supports  : none required
 // ============================================================
 
-$fn = 40;
+$fn = 60;
 
-// ── Bar clip — measure your Pedestal Bendy back bar ──────────────────────────
-// The back bar of the Pedestal Bendy stand runs horizontally (X axis).
-// This clip hooks over it from above.  Adjust bar_d and bar_h to your bar.
-// For a round tube, set bar_d = bar_h = outer diameter.
-bar_d          = 20;   // bar depth  (front-to-back, mm) — default 20 mm square
-bar_h          = 20;   // bar height (up-down, mm)       — default 20 mm square
-clip_tol       = 0.5;  // clearance so clip slides onto bar smoothly
-clip_front_lip = 8;    // how far the front wall extends below the bar bottom edge;
-                       // acts as a lever stop that resists forward tipping under load
+// ── Bar (Pedestal Bendy back cross-bar) ───────────────────────────────────
+// Measure your bar before printing — these are the defaults.
+// For a round tube set bar_d = bar_h = outer diameter.
+bar_d          = 20;   // bar depth front-to-back (mm)
+bar_h          = 20;   // bar height up-down (mm)
+clip_tol       = 0.5;  // clearance so clip slides on bar smoothly
+clip_front_lip = 8;    // front wall extends this far below bar bottom (anti-tip)
 
-// ── Nintendo Switch dock (HAC-007) ───────────────────────────────────────────
+// ── Nintendo Switch dock (HAC-007) ────────────────────────────────────────
 dock_w         = 173;  // dock width  (mm)
 dock_h         = 104;  // dock height (mm)
 dock_d         = 54;   // dock depth  (mm)
-dock_tol       = 1.0;  // clearance in dock pocket so dock drops in easily
+dock_tol       = 1.0;  // clearance in tray so dock slides in freely
 
-// ── Structural ───────────────────────────────────────────────────────────────
-wall           = 3;    // general wall/shell thickness (mm)
-rail_h         = 25;   // side-rail height — kept below the ~45 mm left USB-A port
-lip_h          = 5;    // front retaining lip height — stops dock sliding forward
+// ── Geometry ──────────────────────────────────────────────────────────────
+wall           = 2;    // plate/wall thickness — thin, like original steel
+clip_w         = 18;   // X-width of each end clip block
+lip_h          = 6;    // front retaining lip height
 
-// ── Rear cable-access cutout ─────────────────────────────────────────────────
-// Exposes the HDMI OUT + AC ADAPTER door area on the back of the dock.
-back_cutout_w  = 90;   // cutout width  (centred horizontally)
-back_cutout_h  = 40;   // cutout height (measured from bottom of back plate)
+// ── Tray cutout grid ──────────────────────────────────────────────────────
+// The tray face has a grid of rounded-rectangle perforations (aesthetic +
+// weight reduction), matching the original product's appearance.
+cut_cols       = 4;    // number of columns (X direction)
+cut_rows       = 3;    // number of rows    (Y direction)
+cut_r          = 4;    // corner radius of each rounded-rect cutout
+cut_margin_x   = 12;   // left/right margin from tray edge to cutout area
+cut_margin_y   = 5;    // front/back margin from tray edge to cutout area
+cut_gap_x      = 10;   // gap between cutouts in X
+cut_gap_y      = 6;    // gap between cutouts in Y
 
-// ── Derived ──────────────────────────────────────────────────────────────────
-total_w     = dock_w + dock_tol + 2*wall;  // overall bracket width
-                                           // inner pocket = dock_w + dock_tol
+// ── Derived ───────────────────────────────────────────────────────────────
+total_w      = dock_w + dock_tol;   // total bracket width (inner = dock width)
 
-clip_inner_d = bar_d + clip_tol;           // inner channel depth (Y, front-to-back)
-clip_inner_h = bar_h + clip_tol;           // inner channel height (Z, up-down)
-clip_total_d = wall + clip_inner_d + wall; // clip outer depth
-clip_total_h = clip_front_lip + clip_inner_h + wall; // clip outer height:
-                                           //   front_lip + bar + top_wall
+clip_inner_d = bar_d + clip_tol;    // inner channel: front-to-back
+clip_inner_h = bar_h + clip_tol;    // inner channel: up-down
+clip_total_d = wall + clip_inner_d + wall;   // clip outer depth (Y)
+clip_total_h = clip_front_lip + clip_inner_h + wall; // clip outer height (Z)
 
-plate_h = dock_h;  // back plate spans the full dock height
+// Cutout dimensions (auto-computed from available area)
+cut_w = (total_w - 2*cut_margin_x - (cut_cols-1)*cut_gap_x) / cut_cols;
+cut_h = (dock_d  - 2*cut_margin_y - (cut_rows-1)*cut_gap_y) / cut_rows;
 
 // ============================================================
-//  Module: bar_clip
-//
-//  C-shaped hook that hangs over the Pedestal Bendy back bar.
-//  Open at the bottom (bar enters from below as mount is lowered).
-//  Open on left and right (bar passes all the way through).
-//
-//  Side-view cross-section (Y = depth, Z = height):
-//
-//    Z↑
-//       ┌──────────────────────┐  ← top wall (wall thick)
-//       │                      │
-//       │   bar rests here     │  ← inner channel (clip_inner_d × clip_inner_h)
-//       │                      │     bar is pressed against the top wall by gravity
-//  ─────┼──────────────────────┼─────  ← bar bottom face
-//       │                      │
-//       │  front retaining lip │
-//       │  (clip_front_lip tall)│   ← front wall continues below the bar
-//       │                      │     preventing the bracket from tipping forward
-//       └──────────────────────┘
-//       Y=0                  Y=clip_total_d
-//      (back)                (front)
-//
-//  Installation: lower the bracket onto the bar from above.
+//  Module: rounded_rect_2d
+//  2-D rounded rectangle (stadium) used for tray perforations.
 // ============================================================
-module bar_clip() {
-    union() {
-        // Top wall — spans full width and depth
-        translate([0, 0, clip_front_lip + clip_inner_h])
-            cube([total_w, clip_total_d, wall]);
-
-        // Back wall — full height
-        cube([total_w, wall, clip_total_h]);
-
-        // Front wall — full height; the lower portion (0..clip_front_lip)
-        // forms the retaining lip that stops the bracket from tipping forward
-        translate([0, clip_total_d - wall, 0])
-            cube([total_w, wall, clip_total_h]);
+module rounded_rect_2d(w, h, r) {
+    safe_r = min(r, min(w, h) / 2);
+    hull() {
+        translate([safe_r,     safe_r    ]) circle(r=safe_r);
+        translate([w - safe_r, safe_r    ]) circle(r=safe_r);
+        translate([safe_r,     h - safe_r]) circle(r=safe_r);
+        translate([w - safe_r, h - safe_r]) circle(r=safe_r);
     }
-    // Note: no left/right caps — the bar passes through both sides freely
 }
 
 // ============================================================
-//  Module: back_plate
+//  Module: bottom_tray
 //
-//  Vertical flat plate that forms the spine of the bracket.
-//  Connects the bar clip (top) to the dock cradle (bottom).
-//  A rectangular cutout provides access to the dock's rear cable ports.
-//
-//  The cutout is centred horizontally and positioned at the lower
-//  portion of the plate, covering the HDMI OUT + AC ADAPTER door area.
+//  Thin horizontal plate on which the dock rests (Z = -wall..0).
+//  A grid of rounded-rectangle cutouts runs across the face.
+//  These match the distinctive perforated look of the original.
 // ============================================================
-module back_plate() {
+module bottom_tray() {
     difference() {
-        cube([total_w, wall, plate_h]);
+        // Solid tray plate
+        translate([0, 0, -wall])
+            cube([total_w, dock_d, wall]);
 
-        // Cable-access cutout (HDMI + USB-C power ports on dock rear face)
-        translate([(total_w - back_cutout_w) / 2, -0.01, wall])
-            cube([back_cutout_w, wall + 0.02, back_cutout_h]);
+        // Cutout grid — linear_extrude through the full plate thickness
+        for (col = [0 : cut_cols - 1]) {
+            for (row = [0 : cut_rows - 1]) {
+                x0 = cut_margin_x + col * (cut_w + cut_gap_x);
+                y0 = cut_margin_y + row * (cut_h + cut_gap_y);
+                translate([x0, y0, -wall - 0.01])
+                    linear_extrude(wall + 0.02)
+                        rounded_rect_2d(cut_w, cut_h, cut_r);
+            }
+        }
     }
 }
 
 // ============================================================
-//  Module: dock_cradle
+//  Module: back_wall
 //
-//  Pocket that the dock drops into from the top.
-//  Open at the top (dock inserts from above) and at the front (Switch
-//  console inserts from the front of the dock unobstructed).
-//
-//  Components:
-//    • Bottom shelf  — bears the dock's weight
-//    • Left rail     — guides dock, stays below the ~45 mm USB-A port
-//    • Right rail    — guides dock
-//    • Front lip     — small lip that stops dock sliding forward during
-//                      Switch insertion/removal
-//
-//  Inner pocket dimensions:
-//    Width (X) : dock_w + dock_tol  (rails define left/right bounds)
-//    Depth (Y) : dock_d + dock_tol  (back plate front face to front lip)
-//    Height (Z): open (dock drops in from top; rails provide lateral guidance)
-//
-//  Coordinate origin: back-bottom-left corner of bottom shelf.
+//  Thin vertical plate (Y = 0..wall) spanning the full width
+//  and dock height. The dock's back face rests against this.
 // ============================================================
-module dock_cradle() {
-    // Total depth: back-plate join + dock pocket + front lip
-    cradle_d = wall + dock_d + dock_tol + wall;
+module back_wall() {
+    cube([total_w, wall, dock_h]);
+}
 
+// ============================================================
+//  Module: front_lip
+//
+//  Short raised edge along the front-bottom of the tray.
+//  Prevents the dock from sliding forward during console use.
+// ============================================================
+module front_lip() {
+    translate([0, dock_d - wall, 0])
+        cube([total_w, wall, lip_h]);
+}
+
+// ============================================================
+//  Module: end_clip
+//
+//  C-shaped bracket at each end of the mount that hooks over
+//  the Pedestal Bendy back bar. Looks like the photo: a solid
+//  outer face with an open inner side and open bottom.
+//
+//  Geometry (local coords, placed at top of back wall):
+//    X: 0..clip_w   (inner side at X=clip_w is open, bar passes through)
+//    Y: 0..clip_total_d
+//    Z: 0..clip_total_h
+//
+//  Cross-section (Y-Z plane, front-to-back / up-down view):
+//
+//    clip_total_h ┌──────────────────────┐  ← top wall (wall thick)
+//                 │                      │
+//                 │   bar sits in here   │  ← inner channel
+//                 │   (clip_inner_d ×    │     bar is gravity-held against top wall
+//  clip_front_lip │    clip_inner_h)     │
+//    ─────────────┼──────────────────────┼─ ← bar bottom face
+//                 │  retaining lip (front│
+//               0 └──────────────────────┘
+//                 Y=0                 Y=clip_total_d
+//                (back)              (front)
+//
+//  Outer face at X=0 is a solid cap (visible in product photos).
+//  Inner side at X=clip_w is open (bar passes through both clips).
+//  Bottom is open (mount is lowered over bar from above).
+// ============================================================
+module end_clip() {
     union() {
-        // Bottom shelf — full width × full depth
-        cube([total_w, cradle_d, wall]);
+        // Outer side cap (solid wall at X=0 — the visible "block" end)
+        cube([wall, clip_total_d, clip_total_h]);
 
-        // Left side rail
-        translate([0, 0, wall])
-            cube([wall, cradle_d, rail_h]);
+        // Top wall — spans full clip width and depth, above bar channel
+        translate([0, 0, clip_front_lip + clip_inner_h])
+            cube([clip_w, clip_total_d, wall]);
 
-        // Right side rail
-        translate([total_w - wall, 0, wall])
-            cube([wall, cradle_d, rail_h]);
+        // Back wall of clip (Y=0, continuous with main back wall)
+        cube([clip_w, wall, clip_total_h]);
 
-        // Front retaining lip (bottom front edge only)
-        translate([0, cradle_d - wall, wall])
-            cube([total_w, wall, lip_h]);
+        // Front wall of clip — full height; lower portion (0..clip_front_lip)
+        // is the retaining lip that prevents forward tipping under dock weight
+        translate([0, clip_total_d - wall, 0])
+            cube([clip_w, wall, clip_total_h]);
     }
 }
 
@@ -162,24 +169,34 @@ module dock_cradle() {
 //
 //  Coordinate convention:
 //    X: left → right  (0 … total_w)
-//    Y: back → front  (0 = back face of assembly)
-//    Z: bottom → top  (0 = dock resting surface / top of bottom shelf)
+//    Y: back → front  (Y=0 = back face, against TV stand bar)
+//    Z: bottom → top  (Z=0 = dock resting surface)
 //
 //  Z layout:
-//    -wall       bottom of shelf
-//     0          dock bottom resting surface (top of shelf)
-//     0..104     dock occupies this range inside cradle
-//     0..104     back plate spans this range (dock_h = plate_h)
-//     104..top   bar clip (above back plate)
+//    -wall  …  0       bottom tray (dock rests at Z=0)
+//     0     …  104     back wall + dock occupies this range
+//     104   …  top     end clips (hook over bar above dock)
+//
+//  Bar is at Z ≈ 104 + clip_front_lip … 104 + clip_front_lip + bar_h
 // ============================================================
+module switch_mount() {
+    // Vertical back wall
+    back_wall();
 
-// Back plate (spine)
-back_plate();
+    // Horizontal perforated tray (below Z=0)
+    bottom_tray();
 
-// Dock cradle — shelf below Z=0; dock rests at Z=0
-translate([0, 0, -wall])
-    dock_cradle();
+    // Front retaining lip
+    front_lip();
 
-// Bar clip — sits on top of the back plate
-translate([0, 0, plate_h])
-    bar_clip();
+    // Left end clip — outer cap faces X=0 (left side)
+    translate([0, 0, dock_h])
+        end_clip();
+
+    // Right end clip — mirrored so outer cap faces X=total_w (right side)
+    translate([total_w, 0, dock_h])
+        mirror([1, 0, 0])
+            end_clip();
+}
+
+switch_mount();
